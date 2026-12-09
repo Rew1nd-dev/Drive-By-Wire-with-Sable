@@ -11,9 +11,10 @@ import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.neoforge.network.PacketDistributor;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
 
-public record WireNetworkFullSyncPacket(CompoundTag network) implements CustomPacketPayload {
+public record WireNetworkFullSyncPacket(long version, CompoundTag network) implements CustomPacketPayload {
     public static final Type<WireNetworkFullSyncPacket> TYPE = new Type<>(DriveByWireMod.asResource("wire_network_full_sync"));
     public static final StreamCodec<ByteBuf, WireNetworkFullSyncPacket> STREAM_CODEC = StreamCodec.composite(
+        ByteBufCodecs.VAR_LONG, WireNetworkFullSyncPacket::version,
         ByteBufCodecs.COMPOUND_TAG, WireNetworkFullSyncPacket::network,
         WireNetworkFullSyncPacket::new
     );
@@ -24,11 +25,19 @@ public record WireNetworkFullSyncPacket(CompoundTag network) implements CustomPa
     }
 
     public static void sendTo(final ServerPlayer player) {
-        final CompoundTag tag = WireNetworkManager.get(player.serverLevel()).save(new CompoundTag());
-        PacketDistributor.sendToPlayer(player, new WireNetworkFullSyncPacket(tag));
+        final WireNetworkManager manager = WireNetworkManager.get(player.serverLevel());
+        PacketDistributor.sendToPlayer(player, new WireNetworkFullSyncPacket(manager.getVersion(), manager.getSyncTag()));
+    }
+
+    public static void sendIfOutdated(final ServerPlayer player, final long knownVersion) {
+        final WireNetworkManager manager = WireNetworkManager.get(player.serverLevel());
+        if (knownVersion == manager.getVersion()) {
+            return;
+        }
+        PacketDistributor.sendToPlayer(player, new WireNetworkFullSyncPacket(manager.getVersion(), manager.getSyncTag()));
     }
 
     public static void handle(final WireNetworkFullSyncPacket payload, final IPayloadContext context) {
-        context.enqueueWork(() -> WireNetworkManager.get(context.player().level()).load(payload.network()));
+        context.enqueueWork(() -> WireNetworkManager.get(context.player().level()).loadFromSync(payload.version(), payload.network()));
     }
 }

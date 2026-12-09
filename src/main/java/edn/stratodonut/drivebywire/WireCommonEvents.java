@@ -3,8 +3,6 @@ package edn.stratodonut.drivebywire;
 import edn.stratodonut.drivebywire.compat.LinkedControllerWireServerHandler;
 import edn.stratodonut.drivebywire.compat.TweakedControllerWireServerHandler;
 import edn.stratodonut.drivebywire.wire.WireNetworkManager;
-import java.util.Comparator;
-import java.util.EnumSet;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
@@ -33,21 +31,36 @@ public final class WireCommonEvents {
             return;
         }
 
+        final WireNetworkManager manager = WireNetworkManager.get(level);
+        if (!manager.hasAnySinks()) {
+            return;
+        }
+
         final BlockPos pos = event.getPos();
-        final BlockState state = level.getBlockState(pos);
-        if (state.isSignalSource()) {
-            final int maxSignal = EnumSet.allOf(Direction.class)
-                .stream()
-                .map(direction -> state.getSignal(level, pos, direction))
-                .max(Comparator.naturalOrder())
-                .orElse(0);
-            WireNetworkManager.trySetSignalAt(level, pos, WireNetworkManager.WORLD_CHANNEL, maxSignal);
+        if (manager.hasChannelSinks(pos, WireNetworkManager.WORLD_CHANNEL)) {
+            final BlockState state = level.getBlockState(pos);
+            if (state.isSignalSource()) {
+                int maxSignal = 0;
+                for (final Direction direction : Direction.values()) {
+                    final int signal = state.getSignal(level, pos, direction);
+                    if (signal > maxSignal) {
+                        maxSignal = signal;
+                        if (maxSignal >= 15) {
+                            break;
+                        }
+                    }
+                }
+                manager.setSource(level, pos, WireNetworkManager.WORLD_CHANNEL, maxSignal);
+            }
         }
 
         for (final Direction notifiedSide : event.getNotifiedSides()) {
             final BlockPos neighborPos = pos.relative(notifiedSide);
+            if (!manager.hasChannelSinks(neighborPos, WireNetworkManager.WORLD_CHANNEL)) {
+                continue;
+            }
             if (!level.getBlockState(neighborPos).isSignalSource()) {
-                WireNetworkManager.trySetSignalAt(
+                manager.setSource(
                     level,
                     neighborPos,
                     WireNetworkManager.WORLD_CHANNEL,

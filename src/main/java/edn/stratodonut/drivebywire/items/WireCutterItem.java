@@ -1,5 +1,6 @@
 package edn.stratodonut.drivebywire.items;
 
+import edn.stratodonut.drivebywire.network.WireNetworkFullSyncPacket;
 import edn.stratodonut.drivebywire.wire.WireNetworkManager;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerPlayer;
@@ -22,9 +23,14 @@ public class WireCutterItem extends Item {
             return InteractionResult.SUCCESS;
         }
 
+        if (!(context.getPlayer() instanceof final ServerPlayer serverPlayer)) {
+            return InteractionResult.PASS;
+        }
+
         final BlockPos pos = context.getClickedPos();
-        if (WireNetworkManager.removeAllFromSource((ServerPlayer) context.getPlayer(), level, pos)) {
+        if (WireNetworkManager.removeAllFromSource(serverPlayer, level, pos)) {
             level.playSound(null, pos, SoundEvents.SHEEP_SHEAR, SoundSource.BLOCKS, 1.0F, 1.0F);
+            WireNetworkFullSyncPacket.sendTo(serverPlayer);
         }
 
         return InteractionResult.SUCCESS;

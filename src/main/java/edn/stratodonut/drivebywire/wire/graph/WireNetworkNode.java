@@ -1,6 +1,5 @@
 package edn.stratodonut.drivebywire.wire.graph;
 
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.Map;
 import net.minecraft.core.BlockPos;
@@ -10,6 +9,7 @@ public class WireNetworkNode {
     private final Map<InputKey, Integer> inputs = new HashMap<>();
     private final long position;
     private final int direction;
+    private int cachedSignal;
 
     public WireNetworkNode(final BlockPos pos, final Direction direction) {
         this(pos.asLong(), direction.get3DDataValue());
@@ -21,12 +21,29 @@ public class WireNetworkNode {
     }
 
     public boolean setInput(final InputKey key, final int signal) {
+        final int previousCachedSignal = cachedSignal;
         if (signal <= 0) {
-            return inputs.remove(key) != null;
+            final Integer removed = inputs.remove(key);
+            if (removed == null) {
+                return false;
+            }
+            if (removed == cachedSignal) {
+                recomputeCachedSignal();
+            }
+            return cachedSignal != previousCachedSignal;
         }
 
         final Integer previous = inputs.put(key, signal);
-        return previous == null || previous != signal;
+        if (previous != null && previous == signal) {
+            return false;
+        }
+
+        if (signal > cachedSignal) {
+            cachedSignal = signal;
+        } else if (previous != null && previous == cachedSignal) {
+            recomputeCachedSignal();
+        }
+        return cachedSignal != previousCachedSignal;
     }
 
     public boolean isEmpty() {
@@ -34,7 +51,17 @@ public class WireNetworkNode {
     }
 
     public int getSignal() {
-        return inputs.values().stream().max(Comparator.naturalOrder()).orElse(0);
+        return cachedSignal;
+    }
+
+    private void recomputeCachedSignal() {
+        int max = 0;
+        for (final int value : inputs.values()) {
+            if (value > max) {
+                max = value;
+            }
+        }
+        cachedSignal = max;
     }
 
     public long getPosition() {

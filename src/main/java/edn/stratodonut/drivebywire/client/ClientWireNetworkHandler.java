@@ -33,6 +33,7 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.shapes.VoxelShape;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
@@ -52,6 +53,8 @@ public final class ClientWireNetworkHandler {
     private static final Map<Long, Map<String, Set<WireNetworkSink>>> EMPTY_NETWORK = Map.of();
 
     private static Map<Long, Map<String, Set<WireNetworkSink>>> currentNetwork = EMPTY_NETWORK;
+    private static WireNetworkManager syncedManager;
+    private static long syncedNetworkVersion = -1L;
     private static BlockPos selectedSource;
     private static String currentChannel = WireNetworkManager.WORLD_CHANNEL;
     private static int syncCooldown;
@@ -63,6 +66,9 @@ public final class ClientWireNetworkHandler {
     @SubscribeEvent
     public static void onWorldUnload(final LevelEvent.Unload event) {
         clearSource();
+        currentNetwork = EMPTY_NETWORK;
+        syncedManager = null;
+        syncedNetworkVersion = -1L;
     }
 
     @SubscribeEvent
@@ -131,9 +137,12 @@ public final class ClientWireNetworkHandler {
             return;
         }
 
-        final Map<Long, Map<String, Set<WireNetworkSink>>> latestNetwork = WireNetworkManager.get(level).getNetwork();
-        if (!latestNetwork.equals(currentNetwork)) {
-            currentNetwork = latestNetwork;
+        final WireNetworkManager manager = WireNetworkManager.get(level);
+        final long latestVersion = manager.getVersion();
+        if (manager != syncedManager || latestVersion != syncedNetworkVersion) {
+            syncedManager = manager;
+            syncedNetworkVersion = latestVersion;
+            currentNetwork = manager.getNetwork();
             if (pendingSchematicSyncReason != null) {
                 DriveByWireMod.LOGGER.info(
                     "[schematic-debug] Client wire mirror refreshed after {}: {} sources / {} connections.",
@@ -162,7 +171,6 @@ public final class ClientWireNetworkHandler {
     }
 
     public static void clearSource() {
-        currentNetwork = EMPTY_NETWORK;
         selectedSource = null;
         currentChannel = WireNetworkManager.WORLD_CHANNEL;
         syncCooldown = 0;
@@ -180,7 +188,7 @@ public final class ClientWireNetworkHandler {
             currentNetwork.size(),
             countConnections(currentNetwork)
         );
-        syncManager();
+        forceSyncManager();
     }
 
     private static void handleWireUse(final Player player, final ItemStack heldItem, final Level level, final BlockPos pos, final Direction face) {
@@ -208,7 +216,16 @@ public final class ClientWireNetworkHandler {
     }
 
     private static void syncManager() {
-        PacketDistributor.sendToServer(WireNetworkRequestSyncPacket.INSTANCE);
+        final Level level = Minecraft.getInstance().level;
+        final long knownVersion = level == null
+            ? WireNetworkRequestSyncPacket.FORCE_SYNC_VERSION
+            : WireNetworkManager.get(level).getServerVersion();
+        PacketDistributor.sendToServer(new WireNetworkRequestSyncPacket(knownVersion));
+        syncCooldown = 20;
+    }
+
+    private static void forceSyncManager() {
+        PacketDistributor.sendToServer(new WireNetworkRequestSyncPacket(WireNetworkRequestSyncPacket.FORCE_SYNC_VERSION));
         syncCooldown = 20;
     }
 
@@ -292,7 +309,8 @@ public final class ClientWireNetworkHandler {
 
     private static void drawOutline(final Level level, final BlockPos pos, final int color) {
         final BlockState state = level.getBlockState(pos);
-        final AABB box = state.getShape(level, pos).isEmpty() ? UNIT_CUBE : state.getShape(level, pos).bounds();
+        final VoxelShape shape = state.getShape(level, pos);
+        final AABB box = shape.isEmpty() ? UNIT_CUBE : shape.bounds();
         Outliner.getInstance()
             .showAABB(net.createmod.catnip.data.Pair.of("wireBlock", pos), box.move(pos))
             .colored(color)

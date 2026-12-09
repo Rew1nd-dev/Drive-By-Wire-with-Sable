@@ -68,5 +68,12 @@
   "drivebywire.controller.key.left": "A 左键",
   "drivebywire.controller.key.right": "D 右键",
   "drivebywire.controller.key.jump": "空格",
-  "drivebywire.controller.key.shift": "Shift"
+  "drivebywire.controller.key.shift": "Shift",
+
+  "drivebywire.configuration.shouldConsumeWires": "消耗线缆",
+  "drivebywire.configuration.shouldConsumeWires.tooltip": "在生存模式下使用线缆时是否消耗物品。",
+  "drivebywire.configuration.maxSources": "单结构最大信号源数量",
+  "drivebywire.configuration.maxSources.tooltip": "每个结构（或主世界）允许的最大线缆信号源方块数量。设为 0 表示无限制。",
+  "drivebywire.configuration.maxSinksPerSource": "单源单频道最大接收端数量",
+  "drivebywire.configuration.maxSinksPerSource.tooltip": "每个信号源的单个频道允许连接的最大接收端数量。设为 0 表示无限制。"
 }
