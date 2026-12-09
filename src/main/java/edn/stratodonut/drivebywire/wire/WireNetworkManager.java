@@ -48,8 +48,6 @@ public final class WireNetworkManager {
     private static final String PLACEMENT_RESOLVED_KEY = "PlacementResolved";
     private static final int RELATIVE_SNAPSHOT_VERSION = 2;
     private static final int OWNER_AWARE_SNAPSHOT_VERSION = 3;
-    private static final int MAX_SOURCES = 64;
-    private static final int MAX_SINKS_PER_SOURCE = 64;
     private static final WorldAttached<WireNetworkManager> CLIENT_MANAGERS = new WorldAttached<>(level -> new WireNetworkManager(() -> {}));
 
     private final Map<Long, Map<String, Set<WireNetworkSink>>> sinks = new HashMap<>();
@@ -140,12 +138,14 @@ public final class WireNetworkManager {
         }
 
         final long sourceKey = source.asLong();
-        if (!sinks.containsKey(sourceKey) && countSourcesInSameDomain(level, source) >= MAX_SOURCES) {
+        final int maxSources = WireConfig.CONFIG.maxSources.get();
+        if (maxSources > 0 && !sinks.containsKey(sourceKey) && countSourcesInSameDomain(level, source) >= maxSources) {
             return ConnectionResult.FAIL_TOO_MANY_SOURCES;
         }
 
+        final int maxSinksPerSource = WireConfig.CONFIG.maxSinksPerSource.get();
         final Set<WireNetworkSink> sinksOnChannel = getOrCreateSinksOnChannel(source, channel);
-        if (sinksOnChannel.size() >= MAX_SINKS_PER_SOURCE) {
+        if (maxSinksPerSource > 0 && sinksOnChannel.size() >= maxSinksPerSource) {
             return ConnectionResult.FAIL_TOO_MANY_SINKS;
         }
 

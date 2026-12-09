@@ -73,5 +73,9 @@
   "drivebywire.controller.key.shift": "keyShift",
 
   "drivebywire.configuration.shouldConsumeWires": "Consumable Wires",
-  "drivebywire.configuration.shouldConsumeWires.tooltip": "Whether or not wires should be consumed upon use when in survival mode."
+  "drivebywire.configuration.shouldConsumeWires.tooltip": "Whether or not wires should be consumed upon use when in survival mode.",
+  "drivebywire.configuration.maxSources": "Max Sources Per Structure",
+  "drivebywire.configuration.maxSources.tooltip": "Maximum number of wire source blocks per structure (or world). Set to 0 for unlimited.",
+  "drivebywire.configuration.maxSinksPerSource": "Max Sinks Per Source Channel",
+  "drivebywire.configuration.maxSinksPerSource.tooltip": "Maximum number of wire sinks per source channel. Set to 0 for unlimited."
 }
