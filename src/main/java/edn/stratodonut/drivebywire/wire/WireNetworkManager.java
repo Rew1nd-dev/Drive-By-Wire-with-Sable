@@ -11,7 +11,6 @@ import edn.stratodonut.drivebywire.util.BlockFace;
 import edn.stratodonut.drivebywire.wire.graph.WireNetworkNode;
 import edn.stratodonut.drivebywire.wire.graph.WireNetworkNode.InputKey;
 import edn.stratodonut.drivebywire.wire.graph.WireNetworkNode.WireNetworkSink;
-import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
@@ -58,6 +57,10 @@ public final class WireNetworkManager {
     private final Runnable dirtyMarker;
     private boolean attachedToLevel;
     private boolean graphDirty;
+    private long version;
+    private long serverVersion = -1L;
+    private long cachedSyncVersion = -1L;
+    private CompoundTag cachedSyncTag;
 
     WireNetworkManager(final Runnable dirtyMarker) {
         this.dirtyMarker = dirtyMarker;
@@ -155,7 +158,7 @@ public final class WireNetworkManager {
         }
 
         addSinkReference(sourceKey, channel, sink);
-        dirtyMarker.run();
+        markStructureChanged();
         applySignalToSink(level, sourceKey, channel, sink, getCurrentSignal(level, source, channel));
         return ConnectionResult.OK;
     }
@@ -204,7 +207,7 @@ public final class WireNetworkManager {
             sinks.remove(sourceKey);
         }
 
-        dirtyMarker.run();
+        markStructureChanged();
         return true;
     }
 
@@ -226,7 +229,7 @@ public final class WireNetworkManager {
             removeSinkReference(sourceKey, channel, sink);
             applySignalToSink(level, sourceKey, channel, sink, 0);
         }));
-        dirtyMarker.run();
+        markStructureChanged();
         return true;
     }
 
@@ -269,6 +272,43 @@ public final class WireNetworkManager {
         return values == null ? Map.of() : Map.copyOf(values);
     }
 
+    public long getVersion() {
+        return version;
+    }
+
+    public long getServerVersion() {
+        return serverVersion;
+    }
+
+    public boolean hasAnySinks() {
+        return !sinks.isEmpty();
+    }
+
+    public boolean hasChannelSinks(final BlockPos source, final String channel) {
+        final Map<String, Set<WireNetworkSink>> perChannel = sinks.get(source.asLong());
+        if (perChannel == null) {
+            return false;
+        }
+        final Set<WireNetworkSink> sinksOnChannel = perChannel.get(channel);
+        return sinksOnChannel != null && !sinksOnChannel.isEmpty();
+    }
+
+    public CompoundTag getSyncTag() {
+        if (cachedSyncTag == null || cachedSyncVersion != version) {
+            cachedSyncTag = save(new CompoundTag());
+            cachedSyncVersion = version;
+        }
+        return cachedSyncTag;
+    }
+
+    public void loadFromSync(final long remoteVersion, final CompoundTag tag) {
+        if (serverVersion == remoteVersion) {
+            return;
+        }
+        load(tag);
+        serverVersion = remoteVersion;
+    }
+
     public Map<Long, Map<String, Set<WireNetworkSink>>> getNetwork() {
         final Map<Long, Map<String, Set<WireNetworkSink>>> copy = new HashMap<>();
         sinks.forEach((source, perChannel) -> {
@@ -287,10 +327,17 @@ public final class WireNetworkManager {
     public static int computeWorldSignal(final Level level, final BlockPos pos) {
         final BlockState state = level.getBlockState(pos);
         if (state.isSignalSource()) {
-            return Arrays.stream(Direction.values())
-                .mapToInt(direction -> state.getSignal(level, pos, direction))
-                .max()
-                .orElse(0);
+            int maxSignal = 0;
+            for (final Direction direction : Direction.values()) {
+                final int signal = state.getSignal(level, pos, direction);
+                if (signal > maxSignal) {
+                    maxSignal = signal;
+                    if (maxSignal >= 15) {
+                        break;
+                    }
+                }
+            }
+            return maxSignal;
         }
 
         return level.getBestNeighborSignal(pos);
@@ -671,6 +718,8 @@ public final class WireNetworkManager {
         graphDirty = false;
 
         if (!tag.contains(CONNECTIONS_KEY, Tag.TAG_LIST)) {
+            version++;
+            cachedSyncTag = null;
             return;
         }
 
@@ -695,6 +744,9 @@ public final class WireNetworkManager {
             getOrCreateSinksOnChannel(BlockPos.of(sourceKey), channel).add(sink);
             addSinkReference(sourceKey, channel, sink);
         }
+
+        version++;
+        cachedSyncTag = null;
     }
 
     private void remapMovedBlockInternal(final BlockPos oldPos, final BlockPos newPos) {
@@ -756,8 +808,14 @@ public final class WireNetworkManager {
 
         if (changed) {
             graphDirty = true;
-            dirtyMarker.run();
+            markStructureChanged();
         }
+    }
+
+    private void markStructureChanged() {
+        version++;
+        cachedSyncTag = null;
+        dirtyMarker.run();
     }
 
     private Set<WireNetworkSink> getOrCreateSinksOnChannel(final BlockPos source, final String channel) {
@@ -832,7 +890,12 @@ public final class WireNetworkManager {
         final BlockPos sinkPos = BlockPos.of(sink.position());
         final Direction sinkDirection = Direction.from3DDataValue(sink.direction());
         final BlockFace face = BlockFace.of(sinkPos, sinkDirection);
-        final WireNetworkNode node = nodes.computeIfAbsent(face, ignored -> new WireNetworkNode(sink.position(), sink.direction()));
+        final WireNetworkNode node = signal <= 0
+            ? nodes.get(face)
+            : nodes.computeIfAbsent(face, ignored -> new WireNetworkNode(sink.position(), sink.direction()));
+        if (node == null) {
+            return;
+        }
 
         if (!node.setInput(new InputKey(sourcePos, channel), signal)) {
             return;
